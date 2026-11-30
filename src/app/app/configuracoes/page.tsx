@@ -16,6 +16,7 @@ import { WhatsAppAutomations } from "./whatsapp-automations";
 import { confirmedMessage, offerMessage, reminderMessage, upsellDoneMessage } from "@/lib/messages";
 import { OrganizationForm } from "./organization-form";
 import { DangerZone } from "./danger-zone";
+import { ChangePassword } from "./change-password";
 import { CopyLink } from "../copy-link";
 import { plural } from "@/lib/text";
 
@@ -189,7 +190,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       )}
 
-      {tab === "conta" && <div className="max-w-2xl"><DangerZone userId={ctx.user.userId} canExportAgenda={can(ctx.role, "agenda.manage")} canExportFinance={can(ctx.role, "finance.view")} /></div>}
+      {tab === "conta" && <div className="flex max-w-2xl flex-col gap-6"><ChangePassword /><DangerZone userId={ctx.user.userId} canExportAgenda={can(ctx.role, "agenda.manage")} canExportFinance={can(ctx.role, "finance.view")} /></div>}
     </div>
   );
 }
