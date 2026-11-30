@@ -104,29 +104,38 @@ for j in "BCD": e[f"{j}9"] = f"=$B$8*{j}3-{j}2"; e[f"{j}9"].number_format = BRL
 e.column_dimensions["A"].width = 72
 for j in "BCD": e.column_dimensions[j].width = 18
 
-# ---------- Indicação
-i_ = wb.create_sheet("Indicação"); head(i_, 1, ["Premissa / resultado", "Valor", "Observação"])
-I = [
- ("Comissão da embaixadora sobre a mensalidade da indicada (%)", 0.20, PCT, "PROPOSTA. Decisão do dono."),
- ("Meses de comissão por indicada", 6, INT, "PROPOSTA. Só começa depois do 1º pagamento da indicada."),
- ("Desconto para a indicada no 1º mês (%)", 0.20, PCT, "PROPOSTA. Não existe como oferta hoje."),
- ("Plano da indicada para a conta (A, B ou C → linha Pro)", "B", None, "Use A, B ou C: escolhe o cenário de preço do Pro."),
+# ---------- Indicação (comissão escalonada)
+i_ = wb.create_sheet("Indicação"); head(i_, 1, ["Premissa / resultado", "Faixa 1", "Faixa 2", "Faixa 3", "Observação"])
+i_.cell(2, 1, "Indicadas pagantes ativas (faixa)")
+for j, v in zip("BCD", ("1 a 4", "5 a 9", "10 ou mais")): i_[f"{j}2"] = v
+i_.cell(3, 1, "Comissão sobre o valor pago (%)")
+for j, v in zip("BCD", (0.20, 0.25, 0.30)): i_[f"{j}3"] = v; i_[f"{j}3"].font = inp; i_[f"{j}3"].number_format = PCT
+i_["E3"] = "PROPOSTA escalonada. A faixa vale para todas as indicadas do mês."
+i_.cell(4, 1, "Meses de comissão por indicada"); i_["B4"] = 6; i_["B4"].font = inp; i_["E4"] = "PROPOSTA. Conta a partir do 1º pagamento."
+i_.cell(5, 1, "Desconto para a indicada no 1º mês (%)"); i_["B5"] = 0.20; i_["B5"].font = inp; i_["B5"].number_format = PCT; i_["E5"] = "PROPOSTA. Não existe como oferta hoje."
+i_.cell(6, 1, "Cenário de preço do Pro (A, B ou C)"); i_["B6"] = "C"; i_["B6"].font = inp; i_["E6"] = "O dono escolheu a tabela C (Pro R$ 89)."
+i_.cell(7, 1, "Preço do Pro")
+i_["B7"] = "=IF(B6=\"A\",'Preços'!B3,IF(B6=\"B\",'Preços'!C3,'Preços'!D3))"; i_["B7"].number_format = BRL
+i_.cell(8, 1, "Margem de contribuição do Pro (antes da comissão)")
+i_["B8"] = f"=IF(B6=\"A\",Margem!H{linhas_m[('A','Pro')]},IF(B6=\"B\",Margem!H{linhas_m[('B','Pro')]},Margem!H{linhas_m[('C','Pro')]}))"; i_["B8"].number_format = BRL
+rows = [
+ (10, "Comissão por mês (do 2º mês em diante)", "={c}3*$B$7"),
+ (11, "Comissão total por indicada no Pro", "={c}3*($B$7*(1-$B$5)+($B$4-1)*$B$7)"),
+ (12, "Desconto dado à indicada", "=$B$7*$B$5"),
+ (13, "Custo de aquisição por indicada (comissão + desconto)", "={c}11+{c}12"),
+ (14, "Meses para a indicada se pagar", "=IF($B$8<=0,\"–\",ROUNDUP({c}13/$B$8,0))"),
+ (15, "Valor em 12 meses que fica com a Gê (margem 12 meses menos custo de aquisição)", "=$B$8*12-{c}13"),
+ (16, "Margem restante por conta nos meses de comissão (margem menos comissão mensal)", "=$B$8-{c}10"),
 ]
-for k, (a, v, f, o) in enumerate(I, 2):
-    i_.cell(k, 1, a); c = i_.cell(k, 2, v); c.font = inp
-    if f: c.number_format = f
-    i_.cell(k, 3, o)
-i_.cell(7, 1, "Preço do Pro no cenário escolhido")
-i_["B7"] = f"=IF(B5=\"A\",'Preços'!B3,IF(B5=\"B\",'Preços'!C3,'Preços'!D3))"; i_["B7"].number_format = BRL
-i_.cell(8, 1, "Margem de contribuição do Pro (cenário escolhido)")
-i_["B8"] = f"=IF(B5=\"A\",Margem!H{linhas_m[('A','Pro')]},IF(B5=\"B\",Margem!H{linhas_m[('B','Pro')]},Margem!H{linhas_m[('C','Pro')]}))"; i_["B8"].number_format = BRL
-i_.cell(9, 1, "Comissão total paga por indicada (R$)"); i_["B9"] = "=B7*B2*B3"; i_["B9"].number_format = BRL
-i_.cell(10, 1, "Desconto dado à indicada (R$)"); i_["B10"] = "=B7*B4"; i_["B10"].number_format = BRL
-i_.cell(11, 1, "Custo de aquisição pela indicação (comissão + desconto)"); i_["B11"] = "=B9+B10"; i_["B11"].number_format = BRL
-i_.cell(12, 1, "Margem de contribuição da indicada nos meses da comissão"); i_["B12"] = "=B8*B3-B10"; i_["B12"].number_format = BRL
-i_.cell(13, 1, "Sobra nos meses da comissão depois de pagar a embaixadora"); i_["B13"] = "=B12-B9"; i_["B13"].number_format = BRL
-i_.cell(14, 1, "Meses para a indicada se pagar (payback do CAC)"); i_["B14"] = "=IF(B8<=0,\"–\",ROUNDUP(B11/B8,0))"; i_["B14"].number_format = INT
-i_.cell(15, 1, "Valor de 12 meses da indicada que fica com a Gê (margem menos comissão e desconto)"); i_["B15"] = "=B8*12-B11"; i_["B15"].number_format = BRL
-i_.column_dimensions["A"].width = 76; i_.column_dimensions["B"].width = 16; i_.column_dimensions["C"].width = 60
+for r_, lab, f in rows:
+    i_.cell(r_, 1, lab)
+    for c in "BCD":
+        i_[f"{c}{r_}"] = f.replace("{c}", c); i_[f"{c}{r_}"].number_format = INT if r_ == 14 else BRL
+i_["A18"] = "Exemplos para o material da embaixadora (Pro, todas as indicadas dentro dos 6 meses, faixa 3):"
+for k, n_ in enumerate((10, 20, 30), 19):
+    i_[f"A{k}"] = f"{n_} indicadas ativas, comissão por mês"; i_[f"B{k}"] = f"={n_}*$D$10"; i_[f"B{k}"].number_format = BRL
+i_.column_dimensions["A"].width = 84
+for c_ in "BCD": i_.column_dimensions[c_].width = 16
+i_.column_dimensions["E"].width = 60
 
 wb.save("../PLANILHA-PRECIFICACAO.xlsx"); print("ok")

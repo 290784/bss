@@ -53,26 +53,37 @@ Data: 26/11/2026. **Nada aqui é preço ou oferta oficial.** São cenários e pr
 ## 4. Plano de indicação das embaixadoras (proposta)
 **Ideia:** cada embaixadora tem um **código** e um link de cadastro com esse código (o app já grava a origem do cadastro, `?c=codigo`, e o painel do fundador mostra cadastros por canal). Ela é paga quando a indicada **paga**, e não quando só se cadastra.
 
-**Regras propostas**
-- **Comissão:** 20% de cada mensalidade paga pela indicada, por **6 meses** a partir do 1º pagamento.
+**Regras propostas (comissão escalonada)**
+- **Faixas de comissão** sobre o valor efetivamente pago pelas indicadas, por **6 meses** a partir do 1º pagamento de cada uma: **20%** com 1 a 4 indicadas pagantes ativas, **25%** com 5 a 9 e **30%** com 10 ou mais. A faixa do mês vale para **todas** as indicadas daquele mês.
+- **Indicada pagante ativa** é a que pagou a mensalidade do mês e não pediu estorno. Conta para a faixa mesmo depois dos 6 meses de comissão.
 - **Para a indicada:** 14 dias grátis (já existe) e **20% de desconto no 1º mês** pago (proposta, ainda não existe).
-- **Bônus de nível:** com **5 indicadas pagantes ativas**, o plano da própria embaixadora fica grátis enquanto mantiver as 5. (Custa menos do que aumentar a comissão: ela deixa de pagar uma mensalidade com margem de ordem de R$ 56 e recebe 5 × R$ 13,80 = R$ 69 por mês em comissão, no cenário B.)
+- **Bônus:** com **5 indicadas pagantes ativas**, o plano da própria embaixadora fica grátis enquanto mantiver as 5.
 - **Pagamento:** por Pix, até o dia 10 do mês seguinte, com mínimo de R$ 30 acumulados.
-- **Controles:** primeiro código do cadastro vale (sem troca depois); sem indicar a si mesma nem pessoa da mesma conta; comissão some se a indicada pedir estorno; teto de 20 indicadas por embaixadora no início; a Gê pode encerrar o programa com aviso.
+- **Controles:** primeiro código do cadastro vale (sem troca depois); sem indicar a si mesma nem pessoa da mesma conta; comissão some se a indicada pedir estorno; **teto inicial de 60 indicadas ativas** por embaixadora (revisado depois); a Gê pode encerrar ou ajustar o programa com aviso.
 - **Conduta da embaixadora:** divulgar sempre como embaixadora (publicidade identificada), não prometer resultado, **não mandar mensagens a quem não aceitou receber**, usar só o material oficial.
 
-**Quanto custa (cenário B, Pro a R$ 69, na planilha):** comissão de R$ 82,80 por indicada ao longo de 6 meses + desconto de R$ 13,80 = **custo de aquisição de R$ 96,60**. A margem do Pro é R$ 56,51 por mês, então a indicada **se paga em 2 meses**, e em 12 meses ela deixa R$ 581,50 para a Gê depois de pagar a embaixadora. No cenário C (Pro R$ 89) a margem é maior, e no A (Pro R$ 49) o retorno cai. Sempre confira a aba Indicação.
+**Quanto custa por indicada no Pro (tabela C, R$ 89; margem de R$ 75,01 por mês antes da comissão; aba Indicação):**
+
+| Faixa | Comissão por mês (2º ao 6º) | Comissão total em 6 meses | Custo de aquisição (com o desconto) | Se paga em | Fica com a Gê em 12 meses |
+| --- | --- | --- | --- | --- | --- |
+| 20% (1 a 4) | R$ 17,80 | R$ 103,24 | R$ 121,04 | 2 meses | R$ 779,07 |
+| 25% (5 a 9) | R$ 22,25 | R$ 129,05 | R$ 146,85 | 2 meses | R$ 753,26 |
+| 30% (10 ou mais) | R$ 26,70 | R$ 154,86 | R$ 172,66 | 3 meses | R$ 727,45 |
+
+Mesmo na faixa mais alta, a Gê ainda fica com R$ 48,31 de margem por conta nos meses de comissão e recupera o custo em 3 meses.
+
+**Exemplos para o material da embaixadora (faixa de 30%, Pro, contas dentro dos 6 meses):** 10 indicadas somam R$ 267 por mês, 20 somam R$ 534 e 30 somam R$ 801. **Meta de 5 novas pagantes por mês no Pro** (se todas continuarem pagando): R$ 774,30 por mês a partir do 6º mês e **R$ 7.271,30 em comissões no primeiro ano** (a faixa sobe de 20% para 25% e depois 30% conforme as ativas crescem). Esses números são contas de exemplo, não promessa de ganho: dependem de as indicadas pagarem e continuarem, e não temos ainda nenhum dado de conversão.
 
 **Como operar enquanto não houver cobrança integrada (P-09):** planilha simples por embaixadora (código, indicadas, data do 1º pagamento, valor, comissão, pago em). O painel do fundador já mostra os cadastros por código; os pagamentos entram à mão até a P-09.
 
 **O que precisa de decisão ou ajuda de fora**
 - **Contador (L-02):** pagar comissão a pessoa física ou a MEI tem implicação fiscal (nota, recibo, retenção). Não decidi nada disso.
 - **Termos da indicação:** um texto curto de aceite (regras, prazo, conduta, encerramento). Posso redigir um **rascunho para revisão jurídica**, mas não é parecer.
-- **Esses valores (20%, 6 meses, 20% de desconto, bônus em 5)** são propostas para testar com poucas embaixadoras, não números provados.
+- **Esses valores (faixas de 20%, 25% e 30%, 6 meses, 20% de desconto, bônus em 5)** são propostas para testar com poucas embaixadoras, não números provados.
 
 ## 5. Decisões que dependem de você
 1. **C-01:** qual preço testar (e a política: tabela C, fundadora B, ou outra).
 2. **F-01:** como receber no começo (Pix manual) e quando integrar o provedor (Asaas e outros).
-3. **Indicação:** aprovar, ajustar ou recusar comissão, prazo, desconto e bônus.
+3. **Indicação:** aprovar, ajustar ou recusar as faixas de comissão, prazo, desconto, bônus e teto.
 4. **Vercel Pro:** a partir de quando pagar (US$ 20/mês), antes da primeira cobrança.
 5. **Meta:** confirmar a tarifa em reais por lembrete (eu posso ler a tabela se você liberar o endereço do arquivo da Meta ou me enviar o CSV).
