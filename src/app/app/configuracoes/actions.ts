@@ -1,11 +1,14 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { actionContext, tenant } from "@/server/context";
+import { actionContext, requireUser, tenant } from "@/server/context";
 import { withSystem } from "@/server/db";
 import { audit } from "@/server/modules/audit";
 import { DomainError, type ActionState } from "@/server/errors";
 import { disconnectWhatsApp, requestWhatsApp } from "@/server/modules/whatsapp-connection";
+import { changePassword } from "@/server/modules/password-change";
+import { createSession } from "@/server/auth/session";
+import { rateLimit } from "@/server/rate-limit";
 
 const orgSchema = z.object({
   name: z.string().trim().min(2, "Qual é o nome do seu negócio?").max(120),
@@ -109,4 +112,23 @@ export async function disconnectWhatsAppAction(): Promise<ActionState> {
     if (err instanceof DomainError) return { ok: false, message: err.message };
     throw err;
   }
+}
+
+const changePasswordSchema = z.object({
+  current: z.string().min(1, "Informe a senha atual.").max(200),
+  next: z.string().min(10, "A nova senha precisa de pelo menos 10 caracteres.").max(200),
+  confirm: z.string().max(200),
+}).refine((v) => v.next === v.confirm, { path: ["confirm"], message: "As duas senhas novas não são iguais." })
+  .refine((v) => v.next !== v.current, { path: ["next"], message: "Escolha uma senha diferente da atual." });
+
+/** Troca a senha de quem está logada. Derruba as outras sessões e mantém esta aberta. Funciona mesmo com o plano pausado. */
+export async function changePasswordAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const user = await requireUser();
+  if (!(await rateLimit(`pwchange:${user.userId}`, 8, 3600))) return { ok: false, message: "Muitas tentativas seguidas. Espere um pouquinho e tente de novo." };
+  const parsed = changePasswordSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { ok: false, message: "Dê uma olhadinha nos campos destacados.", fieldErrors: z.flattenError(parsed.error).fieldErrors };
+  const done = await withSystem((tx) => changePassword(tx, user.userId, parsed.data.current, parsed.data.next));
+  if (!done) return { ok: false, message: "A senha atual não confere.", fieldErrors: { current: ["A senha atual não confere."] } };
+  await createSession(user.userId);
+  return { ok: true, message: "Senha trocada. Os outros aparelhos conectados foram desconectados." };
 }
