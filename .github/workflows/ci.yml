@@ -1,0 +1,74 @@
+# Verificação automática de todo PR e de cada push no main:
+# tipos, lint, testes unitários, testes de integração (Postgres descartável) e build do Next.
+#
+# Não usa nenhum segredo nem banco real: o Postgres é um serviço temporário criado só para
+# este job, e as variáveis abaixo são fictícias. As migrations são aplicadas pelos próprios
+# testes de integração (tests/support/db.ts → freshDatabase), só nesse banco temporário.
+# O build aqui é apenas `next build`; o `db:migrate` do build da Vercel não roda no CI.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Verificar (tipos, lint, testes e build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: beauty_os_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d beauty_os_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Tudo fictício e local ao job.
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/beauty_os_test
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/beauty_os_test
+      APP_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Tipos (typecheck)
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Testes unitários
+        run: npm run test:unit
+
+      - name: Testes de integração (Postgres temporário)
+        run: npm run test:integration
+
+      - name: Build do Next
+        run: npm run build
