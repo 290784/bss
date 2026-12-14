@@ -8,10 +8,23 @@ Qualquer PostgreSQL 15+ serve. Os mais simples a partir da Vercel:
 O usuário do banco precisa poder criar papéis e extensões (`btree_gist`, `pgcrypto`); os papéis "owner" do Neon e o `postgres` do Supabase podem.
 
 ## Migrações
-Rodam **automaticamente no build** (`vercel.json` → `npm run db:migrate && npm run build`), usando a conexão direta
-quando existir (`MIGRATION_DATABASE_URL` → `DATABASE_URL_UNPOOLED` → `POSTGRES_URL_NON_POOLING` → `DATABASE_URL`).
-Cada migração é aplicada uma única vez e dentro de transação. Atenção: deploys de *preview* usam o mesmo banco se as
-variáveis estiverem marcadas também para Preview.
+Rodam **automaticamente no build de produção** da Vercel (`vercel.json` → `npm run db:migrate:vercel && npm run build`).
+O passo `db:migrate:vercel` (`scripts/vercel-migrate.ts`) olha `VERCEL_ENV`:
+
+- `production`: roda `npm run db:migrate` antes do `next build`. Se a migração falhar, o build falha e nada é publicado.
+- `preview` e `development` (prévias de PR/branch e `vercel dev`): **não migra**. O log do build mostra
+  `⏭ Migrações puladas: ambiente "preview" ...` e o build segue. Assim uma prévia nunca altera o banco de
+  produção antes do merge, mesmo que as variáveis do banco estejam marcadas também para Preview.
+- sem `VERCEL_ENV` (não deveria acontecer na Vercel): migra, como antes, para não deixar a produção sem migrações.
+
+`npm run db:migrate` chamado direto (local, CI, scripts) continua migrando sempre, sem olhar `VERCEL_ENV`.
+A conexão usada é a direta quando existir (`MIGRATION_DATABASE_URL` → `DATABASE_URL_UNPOOLED` →
+`POSTGRES_URL_NON_POOLING` → `DATABASE_URL`). Cada migração é aplicada uma única vez e dentro de transação.
+
+**Efeito colateral nas prévias:** se o PR traz uma migração nova e a prévia usa o banco de produção, a prévia
+roda o código novo contra o schema antigo e pode quebrar (tabela ou coluna inexistente) até o merge. O caminho
+certo é dar à Preview um **banco separado** (Neon: uma branch do banco; ou outro banco qualquer) com as variáveis
+marcadas só para Preview, e migrá-lo à mão quando preciso: `DATABASE_URL="<url do banco de preview>" npm run db:migrate`.
 
 ## Variáveis de ambiente (Production)
 | Variável | Valor |
@@ -25,7 +38,7 @@ variáveis estiverem marcadas também para Preview.
 | `NEXT_PUBLIC_CONTACT_EMAIL` | opcional — e-mail real de contato |
 
 ## Plano Hobby (gratuito)
-- Cron da Vercel só **uma vez por dia** (`0 12 * * *`). Para despachar a cada 5 min, o repositório tem o
+- Cron da Vercel só **uma vez por dia** (`5 12 * * *` no `vercel.json`, 12:05 UTC = 09:05 em Brasília). Para despachar a cada 5 min, o repositório tem o
   workflow `.github/workflows/mensagens.yml` (GitHub Actions, gratuito). Configure em GitHub → Settings →
   Secrets and variables → Actions o secret `CRON_SECRET` com **o mesmo valor** da Vercel (e, se o domínio
   mudar, a variável `APP_URL`). O GitHub pode atrasar execuções agendadas em alguns minutos em horários de pico.
@@ -49,7 +62,7 @@ Rode o diagnóstico (local ou com a URL de produção): `DATABASE_URL="..." npm 
 | Mensagem | Causa | Solução |
 |---|---|---|
 | `unrecognized configuration parameter "channel_binding"` / `"pgbouncer"` | parâmetros de outros clientes na URL (padrão do Neon/Prisma) | **corrigido**: a aplicação remove esses parâmetros automaticamente |
-| "Tabelas não encontradas" (`42P01`) | migrações não rodaram | o build roda `db:migrate`; confira se o deploy usou o `vercel.json` atual |
+| "Tabelas não encontradas" (`42P01`) | migrações não rodaram | só o build de **produção** roda `db:migrate`; numa prévia, use um banco já migrado (veja Migrações). Em produção, confira se o deploy usou o `vercel.json` atual |
 | "não pode criar papéis (CREATEROLE)" | usuário sem permissão | use o usuário dono (Neon: owner; Supabase: `postgres`) |
 | "O papel app_tenant já existe… outro usuário" | servidor compartilhado com outro projeto | rode o `GRANT` indicado na mensagem ou use um banco novo |
 | "Usuário ou senha incorretos" (`28P01`) | URL copiada errada ou senha trocada | copie de novo a connection string |
