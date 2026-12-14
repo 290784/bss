@@ -1,6 +1,7 @@
 /**
  * Aplica migrações SQL versionadas de db/migrations em ordem, uma única vez cada.
- * Uso: DATABASE_URL=... npm run db:migrate   (no deploy da Vercel roda automaticamente no build)
+ * Uso: DATABASE_URL=... npm run db:migrate   (no deploy de produção da Vercel roda automaticamente no build;
+ *      ver scripts/vercel-migrate.ts)
  *
  * Antes de migrar, confere os pré-requisitos e explica o problema em português quando algo falta.
  */
