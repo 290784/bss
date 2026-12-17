@@ -2,7 +2,8 @@
 import { useActionState, useTransition } from "react";
 import { ActionForm, Field, FormMessage, Input, SubmitButton } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
-import { adminConnectWhatsAppAction, adminDisconnectWhatsAppAction } from "./actions";
+import { useToast } from "@/components/ui/toast";
+import { adminConnectWhatsAppAction, adminDisconnectWhatsAppAction, adminRefreshTemplatesAction } from "./actions";
 
 export function AdminConnectForm({ org }: { org?: string }) {
   const [state, action] = useActionState(adminConnectWhatsAppAction, null);
@@ -25,4 +26,15 @@ export function AdminConnectForm({ org }: { org?: string }) {
 export function AdminDisconnect({ orgId }: { orgId: string }) {
   const [pending, start] = useTransition();
   return <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => start(async () => { await adminDisconnectWhatsAppAction(orgId); })}>Desconectar</Button>;
+}
+
+export function AdminRefreshTemplates({ orgId }: { orgId: string }) {
+  const [pending, start] = useTransition();
+  const toast = useToast();
+  return (
+    <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => start(async () => {
+      const r = await adminRefreshTemplatesAction(orgId);
+      if (r) toast(r.message ?? "", r.ok ? "success" : "error");
+    })}>{pending ? "Atualizando…" : "Atualizar status"}</Button>
+  );
 }

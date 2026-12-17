@@ -11,7 +11,7 @@ import { asTenant, createOrg, freshDatabase, futureDate } from "../support/db";
 import { createAppointment } from "@/server/modules/appointments";
 import { dispatchDueMessages, type OutgoingMessage } from "@/server/modules/messaging";
 import { isPlatformAdmin } from "@/server/admin";
-import { connectWhatsApp, disconnectWhatsApp, loadConnection, requestWhatsApp } from "@/server/modules/whatsapp-connection";
+import { connectWhatsApp, disconnectWhatsApp, loadConnection, refreshTemplateStatuses, requestWhatsApp } from "@/server/modules/whatsapp-connection";
 import { decryptSecret, encryptSecret } from "@/server/secrets";
 import { DomainError } from "@/server/errors";
 
@@ -269,5 +269,116 @@ describe("webhook: respostas chegam só no estabelecimento do número", () => {
     const corpo = { entry: [{ changes: [{ value: { metadata: { phone_number_id: "1001" }, statuses: [{ id: "x", status: "delivered" }] } }] }] };
     expect((await post(corpo, "segredo-do-app-a")).status).toBe(200);
     expect((await post(corpo, "segredo-errado")).status).toBe(401);
+  });
+});
+
+describe("situação dos modelos de mensagem (consulta à Meta e aviso pelo webhook)", () => {
+  const SEG_PLAT = "segredo-da-plataforma-modelos";
+  const assina = (raw: string, segredo: string) => "sha256=" + createHmac("sha256", segredo).update(raw).digest("hex");
+  const post = (corpo: unknown, segredo: string) => {
+    const raw = JSON.stringify(corpo);
+    return webhook.POST(new Request("http://localhost/api/whatsapp/webhook", { method: "POST", headers: { "x-hub-signature-256": assina(raw, segredo) }, body: raw }));
+  };
+  const evento = (waba: string, name: string, event: string, reason = "NONE") => ({ object: "whatsapp_business_account", entry: [{ id: waba, time: 1, changes: [{
+    field: "message_template_status_update", value: { event, message_template_id: 1, message_template_name: name, message_template_language: "pt_BR", reason },
+  }] }] });
+  const linha = async (org: string) => (await ref.sql<{ templates: Record<string, string>; template_reasons: Record<string, string>; templates_checked_at: Date | null }[]>`
+    select templates, template_reasons, templates_checked_at from app.whatsapp_connections where organization_id = ${org}`)[0]!;
+  let E: typeof A, F: typeof A;
+
+  /** Lista de modelos da conta, como a Meta devolve (ou um erro). Guarda as consultas feitas. */
+  function stubLista(token: string, resposta: { data?: unknown[]; erro?: { status: number; message: string } }) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      const auth = ((init.headers ?? {}) as Record<string, string>).authorization ?? null;
+      chamadas.push({ url, method: init.method ?? "GET", auth, body: null });
+      if (auth !== `Bearer ${token}`) return { ok: false, status: 401, json: async () => ({ error: { message: "Invalid OAuth access token" } }) };
+      if (resposta.erro) return { ok: false, status: resposta.erro.status, json: async () => ({ error: { message: resposta.erro!.message } }) };
+      return { ok: true, status: 200, json: async () => ({ data: resposta.data ?? [] }) };
+    }));
+  }
+
+  beforeAll(async () => {
+    vi.stubEnv("WHATSAPP_ENCRYPTION_KEY", KEY);
+    E = await createOrg(ref.sql, "Studio E");
+    F = await createOrg(ref.sql, "Studio F");
+    stubMeta({ "1700": "token-e-bem-longo-123456", "1800": "token-f-bem-longo-123456" });
+    await connectWhatsApp(ref.sql, E.orgId, { phoneNumberId: "1700", wabaId: "5700", token: "token-e-bem-longo-123456" });
+    await connectWhatsApp(ref.sql, F.orgId, { phoneNumberId: "1800", wabaId: "5800", token: "token-f-bem-longo-123456", appSecret: "segredo-do-app-f" });
+    vi.unstubAllGlobals(); vi.unstubAllEnvs();
+  });
+  beforeEach(() => { vi.stubEnv("WHATSAPP_APP_SECRET", SEG_PLAT); });
+
+  it("ao conectar, os modelos ficam em análise e ainda não foram conferidos", async () => {
+    const r = await linha(E.orgId);
+    expect(r.templates).toEqual({ ge_confirmacao: "PENDING", ge_lembrete: "PENDING", ge_cancelamento: "PENDING" });
+    expect(r.templates_checked_at).toBeNull();
+  });
+
+  it("consulta na Meta com o token guardado da conexão e grava a situação e o motivo da recusa", async () => {
+    stubLista("token-e-bem-longo-123456", { data: [
+      { name: "ge_confirmacao", status: "APPROVED", language: "pt_BR" },
+      { name: "ge_lembrete", status: "REJECTED", language: "pt_BR", rejected_reason: "INCORRECT_CATEGORY" },
+      { name: "ge_cancelamento", status: "PENDING", language: "pt_BR" },
+    ] });
+    const r = await refreshTemplateStatuses(ref.sql, E.orgId);
+    expect(r.templates).toEqual({ ge_confirmacao: "APPROVED", ge_lembrete: "REJECTED", ge_cancelamento: "PENDING" });
+    expect(chamadas.at(-1)!.url).toContain("/5700/message_templates?");
+    const row = await linha(E.orgId);
+    expect(row.templates).toEqual(r.templates);
+    expect(row.template_reasons).toEqual({ ge_lembrete: "INCORRECT_CATEGORY" });
+    expect(row.templates_checked_at).not.toBeNull();
+    // O salão vê a situação dos próprios modelos (sem o token); o outro salão não vê nada.
+    const meu = await asTenant(ref.sql, E.ownerId, E.orgId, (tx) => tx`select templates, template_reasons from app.whatsapp_connections`);
+    expect(meu).toEqual([{ templates: r.templates, template_reasons: { ge_lembrete: "INCORRECT_CATEGORY" } }]);
+    expect(await asTenant(ref.sql, F.ownerId, F.orgId, (tx) => tx`select template_reasons from app.whatsapp_connections where organization_id = ${E.orgId}`)).toHaveLength(0);
+  });
+
+  it("erro da Meta: aviso legível e nada muda no que estava gravado", async () => {
+    const antes = await linha(E.orgId);
+    stubLista("token-e-bem-longo-123456", { erro: { status: 500, message: "Service temporarily unavailable" } });
+    await expect(refreshTemplateStatuses(ref.sql, E.orgId)).rejects.toBeInstanceOf(DomainError);
+    await expect(refreshTemplateStatuses(ref.sql, E.orgId)).rejects.toThrow(/Não consegui consultar a Meta agora \(Service temporarily unavailable\)/);
+    expect(await linha(E.orgId)).toEqual(antes);
+  });
+
+  it("sem o ID da conta (WABA) não consulta; sem conexão, avisa", async () => {
+    const G = await createOrg(ref.sql, "Studio G");
+    vi.stubEnv("WHATSAPP_ENCRYPTION_KEY", KEY);
+    stubMeta({ "1900": "token-g-bem-longo-123456" });
+    await connectWhatsApp(ref.sql, G.orgId, { phoneNumberId: "1900", token: "token-g-bem-longo-123456" });
+    chamadas.length = 0;
+    await expect(refreshTemplateStatuses(ref.sql, G.orgId)).rejects.toThrow(/ID da conta/);
+    expect(chamadas).toHaveLength(0);
+    await disconnectWhatsApp(ref.sql, G.orgId);
+    await expect(refreshTemplateStatuses(ref.sql, G.orgId)).rejects.toThrow(/não tem WhatsApp conectado/);
+  });
+
+  it("webhook: a Meta avisa que o modelo foi aprovado e a situação gravada muda (assinatura da plataforma)", async () => {
+    const r = await post(evento("5700", "ge_cancelamento", "APPROVED"), SEG_PLAT);
+    expect(r.status).toBe(200);
+    expect((await linha(E.orgId)).templates.ge_cancelamento).toBe("APPROVED");
+    // recusa com motivo; depois a correção aprovada apaga o motivo
+    expect((await post(evento("5700", "ge_confirmacao", "REJECTED", "INVALID_FORMAT"), SEG_PLAT)).status).toBe(200);
+    expect(await linha(E.orgId)).toMatchObject({ templates: { ge_confirmacao: "REJECTED" }, template_reasons: { ge_confirmacao: "INVALID_FORMAT", ge_lembrete: "INCORRECT_CATEGORY" } });
+    expect((await post(evento("5700", "ge_lembrete", "APPROVED"), SEG_PLAT)).status).toBe(200);
+    expect((await linha(E.orgId)).template_reasons).toEqual({ ge_confirmacao: "INVALID_FORMAT" });
+  });
+
+  it("webhook: conta com app próprio só aceita o segredo dela; assinatura errada não muda nada", async () => {
+    // Assinado pela plataforma: a Meta recebe 200 (como qualquer aviso sem mensagem), mas a conta com app próprio não muda.
+    expect((await post(evento("5800", "ge_lembrete", "APPROVED"), SEG_PLAT)).status).toBe(200);
+    expect((await linha(F.orgId)).templates.ge_lembrete).toBe("PENDING");
+    expect((await post(evento("5800", "ge_lembrete", "APPROVED"), "segredo-errado")).status).toBe(401);
+    expect((await linha(F.orgId)).templates.ge_lembrete).toBe("PENDING");
+    expect((await post(evento("5800", "ge_lembrete", "APPROVED"), "segredo-do-app-f")).status).toBe(200);
+    expect((await linha(F.orgId)).templates.ge_lembrete).toBe("APPROVED");
+    // o evento de uma conta não mexe na outra
+    expect((await linha(E.orgId)).templates.ge_lembrete).toBe("APPROVED");
+  });
+
+  it("webhook: modelo que não é da Gê é ignorado; o evento não é exigido (a consulta basta)", async () => {
+    const antes = await linha(E.orgId);
+    expect((await post(evento("5700", "promo_natal", "APPROVED"), SEG_PLAT)).status).toBe(200);
+    expect(await linha(E.orgId)).toEqual(antes);
   });
 });

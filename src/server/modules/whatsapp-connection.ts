@@ -3,7 +3,10 @@ import type { Sql, Tx } from "@/server/db";
 import { PG_UNIQUE_VIOLATION, pgErrorCode } from "@/server/db";
 import { DomainError } from "@/server/errors";
 import { decryptSecret, encryptSecret, encryptionConfigured } from "@/server/secrets";
-import { createMetaTemplates, metaProviderFor, verifyMetaNumber } from "@/server/modules/whatsapp-meta";
+import {
+  createMetaTemplates, fetchMetaTemplateStatuses, metaProviderFor, parseTemplateStatusUpdates, validMetaSignature, verifyMetaNumber,
+  type TemplateStatusUpdate,
+} from "@/server/modules/whatsapp-meta";
 import type { MessageProvider } from "@/server/modules/messaging";
 
 /**
@@ -47,7 +50,8 @@ export async function connectWhatsApp(sql: Sql | Tx, organizationId: string, inp
               ${appSecret ? encryptSecret(appSecret) : null}, ${verifyToken}, ${sql.json(templates)})
       on conflict (organization_id) do update set phone_number_id = excluded.phone_number_id, waba_id = excluded.waba_id,
         display_phone = excluded.display_phone, verified_name = excluded.verified_name, token_enc = excluded.token_enc,
-        app_secret_enc = excluded.app_secret_enc, templates = excluded.templates, updated_at = now()`;
+        app_secret_enc = excluded.app_secret_enc, templates = excluded.templates, template_reasons = '{}'::jsonb,
+        templates_checked_at = null, updated_at = now()`;
   } catch (e) {
     if (pgErrorCode(e) === PG_UNIQUE_VIOLATION) throw new DomainError("Esse número de WhatsApp já está conectado a outro estabelecimento.");
     throw e;
@@ -97,4 +101,63 @@ export async function providersByOrg(sql: Sql | Tx, orgIds: string[]) {
     catch (e) { out.set(r.organization_id, e instanceof Error ? e : new Error("Conexão ilegível")); }
   }
   return out;
+}
+
+const TEMPLATE_LANG = "pt_BR";
+
+/**
+ * Consulta na Meta a situação atual dos modelos do estabelecimento e grava. Usa o token guardado daquela conexão.
+ * Erro da Meta (ou conta sem ID) vira DomainError com mensagem legível; o que estava gravado não muda.
+ */
+export async function refreshTemplateStatuses(sql: Sql | Tx, organizationId: string, fetchImpl: typeof fetch = fetch) {
+  const conn = await loadConnection(sql, organizationId);
+  if (!conn) throw new DomainError("Esse estabelecimento não tem WhatsApp conectado.");
+  if (!conn.wabaId) throw new DomainError("Sem o ID da conta do WhatsApp Business (WABA) não dá para consultar os modelos. Conecte de novo informando esse ID.");
+  let found: Awaited<ReturnType<typeof fetchMetaTemplateStatuses>>;
+  try { found = await fetchMetaTemplateStatuses(conn.wabaId, conn.token, TEMPLATE_LANG, fetchImpl); }
+  catch (e) {
+    const why = e instanceof Error && e.name !== "TimeoutError" && e.name !== "AbortError" ? e.message : "a Meta demorou para responder";
+    throw new DomainError(`Não consegui consultar a Meta agora (${why}). Tente de novo em instantes.`);
+  }
+  const templates = Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.status]));
+  const reasons = Object.fromEntries(Object.entries(found).flatMap(([k, v]) => (v.reason ? [[k, v.reason]] : [])));
+  const [r] = await sql<{ templates_checked_at: Date }[]>`
+    update app.whatsapp_connections set templates = ${sql.json(templates)}, template_reasons = ${sql.json(reasons)},
+      templates_checked_at = now(), updated_at = now()
+    where organization_id = ${organizationId} returning templates_checked_at`;
+  return { templates, reasons, checkedAt: r?.templates_checked_at ?? new Date() };
+}
+
+/** Grava a situação de modelos avisada pela Meta (webhook). Só o idioma dos nossos modelos. */
+export async function applyTemplateStatusUpdates(sql: Sql | Tx, organizationId: string, updates: TemplateStatusUpdate[]) {
+  for (const u of updates) {
+    if (u.language && u.language !== TEMPLATE_LANG) continue;
+    await sql`
+      update app.whatsapp_connections set
+        templates = templates || ${sql.json({ [u.name]: u.status })},
+        template_reasons = (template_reasons - ${u.name}::text) || ${sql.json(u.reason ? { [u.name]: u.reason } : {})},
+        templates_checked_at = now(), updated_at = now()
+      where organization_id = ${organizationId}`;
+  }
+}
+
+/**
+ * Webhook: aplica os eventos message_template_status_update. Cada evento vem com o id da conta (WABA); só vale para a
+ * conexão cuja assinatura confere (segredo do app próprio, ou o da plataforma). Devolve se algum evento foi aceito.
+ */
+export async function handleTemplateStatusWebhook(sql: Sql | Tx, body: unknown, raw: string, signature: string | null, platformSecret: string | undefined) {
+  const updates = parseTemplateStatusUpdates(body);
+  if (updates.length === 0) return false;
+  let accepted = false;
+  for (const wabaId of new Set(updates.map((u) => u.wabaId))) {
+    const rows = await sql<Row[]>`select * from app.whatsapp_connections where waba_id = ${wabaId}`;
+    for (const r of rows) {
+      let secret: string | undefined;
+      try { secret = r.app_secret_enc ? decryptSecret(r.app_secret_enc) : platformSecret; } catch { continue; }
+      if (!validMetaSignature(raw, signature, secret)) continue;
+      await applyTemplateStatusUpdates(sql, r.organization_id, updates.filter((u) => u.wabaId === wabaId));
+      accepted = true;
+    }
+  }
+  return accepted;
 }
