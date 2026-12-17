@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { getSql } from "@/server/db";
 import { configuredProviders, dispatchDueMessages } from "@/server/modules/messaging";
 import { handleInbound } from "@/server/modules/whatsapp";
-import { findConnectionByPhoneId, verifyTokenExists } from "@/server/modules/whatsapp-connection";
+import { findConnectionByPhoneId, handleTemplateStatusWebhook, verifyTokenExists } from "@/server/modules/whatsapp-connection";
 import { parseMetaWebhook, phoneIdsIn, validMetaSignature } from "@/server/modules/whatsapp-meta";
 
 /**
@@ -14,6 +14,8 @@ import { parseMetaWebhook, phoneIdsIn, validMetaSignature } from "@/server/modul
  * verificação de algum estabelecimento.
  * POST: assinatura conferida com o segredo do app do próprio estabelecimento (se ele tem app próprio) ou com
  * WHATSAPP_APP_SECRET. Responde 200 rápido e despacha as respostas da conversa logo depois.
+ * Também recebe message_template_status_update (modelo aprovado, recusado…): vem com o id da conta (WABA) e atualiza a
+ * situação gravada. É um atalho; a tela /admin/whatsapp consulta a Meta de qualquer jeito.
  */
 export const dynamic = "force-dynamic";
 
@@ -44,7 +46,12 @@ export async function POST(request: Request) {
     if (!validMetaSignature(raw, signature, conn?.appSecret ?? process.env.WHATSAPP_APP_SECRET)) continue;
     accepted.push(conn ? { ...msg, organizationId: conn.organizationId } : msg);
   }
-  if (accepted.length === 0) {
+  // Eventos de modelo: conferidos pela conta (WABA) a que pertencem. Falha aqui não derruba o resto do webhook.
+  const templatesOk = await handleTemplateStatusWebhook(sql, body, raw, signature, process.env.WHATSAPP_APP_SECRET).catch((e) => {
+    console.error("[whatsapp] evento de modelo não gravado:", e instanceof Error ? e.message : e);
+    return false;
+  });
+  if (accepted.length === 0 && !templatesOk) {
     // Sem mensagens (ex.: só recibos de entrega) nada é processado; ainda assim a assinatura precisa ser de alguém conhecido.
     let known = incoming.length === 0 && validMetaSignature(raw, signature, process.env.WHATSAPP_APP_SECRET);
     if (!known && incoming.length === 0)

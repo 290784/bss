@@ -68,8 +68,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     const [pro] = await tx<{ display_name: string }[]>`select display_name from app.professionals where organization_id = ${ctx.org.id} and is_active order by created_at limit 1`;
     const automations = await hasAutomations(tx, ctx.org.id);
     // Só colunas sem segredo (o papel do aplicativo não enxerga token nem segredo do app).
-    const [wa] = await tx<{ display_phone: string | null; verified_name: string | null; verify_token: string; templates: Record<string, string> }[]>`
-      select display_phone, verified_name, verify_token, templates from app.whatsapp_connections where organization_id = ${ctx.org.id}`;
+    const [wa] = await tx<{ display_phone: string | null; verified_name: string | null; verify_token: string; templates: Record<string, string>; template_reasons: Record<string, string> }[]>`
+      select display_phone, verified_name, verify_token, templates, template_reasons from app.whatsapp_connections where organization_id = ${ctx.org.id}`;
     const [wreq] = await tx<{ phone: string; requested_at: Date }[]>`select phone, requested_at from app.whatsapp_requests where organization_id = ${ctx.org.id}`;
     return { org: org!, auditRows, members, wa: wa ?? null, wreq: wreq ?? null, auto: { flags: flags!, stats: stats!, proName: pro?.display_name ?? "Bia", automations } };
   });
@@ -121,7 +121,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <div className="flex flex-col gap-6">
           <WhatsAppConnect enabled={encryptionConfigured()} readOnly={ctx.access === "read_only"} platformFallback={providers.some((p) => p.channel === "whatsapp")}
             defaultPhone={org.phone ?? ""} request={wreq ? { phone: wreq.phone, at: wreq.requested_at.toISOString() } : null}
-            connection={wa ? { displayPhone: wa.display_phone, verifiedName: wa.verified_name, templates: wa.templates } : null} />
+            connection={wa ? { displayPhone: wa.display_phone, verifiedName: wa.verified_name, templates: wa.templates, templateReasons: wa.template_reasons ?? {} } : null} />
           <Card>
             <CardHeader art="chat" title="Canais de mensagem" description="Para mandar lembretes e confirmações sozinha" />
             <ul className="px-5 pt-3 pb-5 text-sm sm:px-6 sm:pb-6">

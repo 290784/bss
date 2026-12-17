@@ -2,10 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requirePlatformAdmin } from "@/server/admin";
-import { withSystem } from "@/server/db";
+import { getSql, withSystem } from "@/server/db";
 import { audit } from "@/server/modules/audit";
 import { DomainError, type ActionState } from "@/server/errors";
-import { connectWhatsApp, disconnectWhatsApp } from "@/server/modules/whatsapp-connection";
+import { connectWhatsApp, disconnectWhatsApp, refreshTemplateStatuses } from "@/server/modules/whatsapp-connection";
 
 const schema = z.object({
   org: z.string().trim().min(1, "Qual estabelecimento? Use o código do link (slug)."),
@@ -45,4 +45,20 @@ export async function adminDisconnectWhatsAppAction(orgId: string): Promise<Acti
   });
   revalidatePath("/admin/whatsapp");
   return { ok: true, message: "Desconectado." };
+}
+
+/** Equipe da Gê: consulta na Meta a situação dos modelos de mensagem de um estabelecimento. */
+export async function adminRefreshTemplatesAction(orgId: string): Promise<ActionState> {
+  await requirePlatformAdmin();
+  const id = z.uuid().safeParse(orgId);
+  if (!id.success) return { ok: false, message: "Estabelecimento inválido." };
+  try {
+    // Fora de transação: a consulta à Meta não segura conexão do banco aberta.
+    await refreshTemplateStatuses(getSql(), id.data);
+  } catch (err) {
+    if (err instanceof DomainError) return { ok: false, message: err.message };
+    throw err;
+  }
+  revalidatePath("/admin/whatsapp");
+  return { ok: true, message: "Situação dos modelos atualizada." };
 }

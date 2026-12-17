@@ -5,12 +5,12 @@ import { Badge, Card, CardHeader } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
 import { ActionForm, Field, FormMessage, Input, SubmitButton } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
+import { TEMPLATE_LABEL, templateStatusView, templatesSummary } from "@/lib/whatsapp-template-status";
 import { disconnectWhatsAppAction, requestWhatsAppAction } from "./actions";
 
-export type WhatsAppConnectionView = { displayPhone: string | null; verifiedName: string | null; templates: Record<string, string> } | null;
-
-const TEMPLATE_LABEL: Record<string, string> = { ge_confirmacao: "Confirmação", ge_lembrete: "Lembrete", ge_cancelamento: "Cancelamento" };
-const STATUS_LABEL: Record<string, string> = { APPROVED: "Aprovado", PENDING: "Em análise", EXISTS: "Pronto", ERROR: "Não criado", REJECTED: "Recusado" };
+export type WhatsAppConnectionView = {
+  displayPhone: string | null; verifiedName: string | null; templates: Record<string, string>; templateReasons?: Record<string, string>;
+} | null;
 
 /** O salão só pede; a equipe da Gê configura junto com ele numa chamada rápida. */
 export function WhatsAppConnect({ connection, request, defaultPhone, platformFallback, enabled, readOnly }: {
@@ -39,12 +39,13 @@ export function WhatsAppConnect({ connection, request, defaultPhone, platformFal
             {connection.verifiedName && <div className="text-xs text-muted">{connection.verifiedName}</div>}
             {Object.keys(connection.templates).length > 0 && (
               <ul className="mt-2 flex flex-wrap gap-1.5">
-                {Object.entries(connection.templates).map(([k, v]) => (
-                  <li key={k}><Badge variant={v === "APPROVED" || v === "EXISTS" ? "success" : v === "ERROR" || v === "REJECTED" ? "danger" : "warning"}>{TEMPLATE_LABEL[k] ?? k}: {STATUS_LABEL[v] ?? v}</Badge></li>
-                ))}
+                {Object.entries(connection.templates).map(([k, v]) => {
+                  const st = templateStatusView(v, connection.templateReasons?.[k]);
+                  return <li key={k}><Badge variant={st.tone}>{TEMPLATE_LABEL[k] ?? k}: {st.label}</Badge>{st.reason && <span className="ml-1 text-xs text-muted">Motivo: {st.reason}</span>}</li>;
+                })}
               </ul>
             )}
-            <p className="mt-2 text-xs text-muted">A Meta analisa os modelos de mensagem (de poucas horas a 2 dias). Enquanto estiverem “em análise”, a confirmação e o lembrete ainda não saem.</p>
+            <p className="mt-2 text-xs text-muted">{templatesSummary(connection.templates).text}</p>
           </div>
         )}
 

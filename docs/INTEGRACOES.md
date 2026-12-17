@@ -49,9 +49,12 @@ Variáveis novas: `PLATFORM_ADMIN_USER_IDS` (ou, provisoriamente, `PLATFORM_ADMI
    **token permanente** de usuário do sistema e, se quiser conferir a assinatura das respostas com o app dele, o
    **segredo do app**.
 3. A Gê confere o número e o token na Meta e **cria os 3 modelos** na conta dele (`META_TEMPLATE_BODIES`, categoria
-   Utilidade, pt_BR). A Meta analisa em poucas horas a 2 dias; a tela mostra a situação de cada um.
+   Utilidade, pt_BR). A Meta analisa em poucas horas a 2 dias. A tela `/admin/whatsapp` consulta a Meta ao abrir
+   (para quem ainda tem modelo em análise) e tem o botão **Atualizar status**; mostra aprovado, em análise ou
+   recusado com o motivo.
 4. Webhook no app da Meta: endereço único `https://<seu-domínio>/api/whatsapp/webhook` e o **texto de verificação
-   mostrado na tela** (um por estabelecimento); assinar o campo **messages**.
+   mostrado na tela** (um por estabelecimento); assinar o campo **messages** e, se quiser o aviso imediato de
+   aprovação, **message_template_status_update** (opcional: a consulta da tela já basta).
 
 **Como funciona por dentro:**
 - Tabela `app.whatsapp_connections` (um registro por estabelecimento). `token_enc` e `app_secret_enc` ficam fora do
@@ -62,6 +65,10 @@ Variáveis novas: `PLATFORM_ADMIN_USER_IDS` (ou, provisoriamente, `PLATFORM_ADMI
 - Webhook: cada mensagem traz `metadata.phone_number_id`, que diz de qual estabelecimento ela é. A assinatura é
   conferida com o segredo do app daquele estabelecimento (se tiver) ou `WHATSAPP_APP_SECRET`, então um não consegue
   falar pelo outro. A conversa é procurada só dentro do estabelecimento do número.
+- Situação dos modelos: `templates` (código da Meta por modelo), `template_reasons` (motivo da recusa) e
+  `templates_checked_at`. Atualizada por `refreshTemplateStatuses` (GET `/<WABA>/message_templates` com o token da
+  conexão) e pelo evento `message_template_status_update`, que vem com o id da conta (WABA) e só vale com a
+  assinatura do app daquela conexão (ou a da plataforma).
 - Um mesmo número de WhatsApp só pode estar em um estabelecimento.
 - Mensagens que já tinham ficado `skipped` antes de conectar não são reenviadas.
 

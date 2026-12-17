@@ -100,6 +100,55 @@ export async function createMetaTemplates(wabaId: string, token: string, lang = 
   return out;
 }
 
+export type TemplateStatus = { status: string; reason: string | null };
+
+const cleanReason = (r: unknown) => (typeof r === "string" && r && r !== "NONE" ? r : null);
+
+/**
+ * Situação atual dos 3 modelos da Gê na conta da cliente (WABA), consultada na Meta.
+ * Só os nossos modelos no idioma usado; um modelo que não aparece na lista vira NOT_FOUND. Erro da Meta lança Error.
+ */
+export async function fetchMetaTemplateStatuses(wabaId: string, token: string, lang = "pt_BR", fetchImpl: FetchLike = fetch): Promise<Record<string, TemplateStatus>> {
+  const found = new Map<string, TemplateStatus>();
+  let url: string | null = `${GRAPH}/${encodeURIComponent(wabaId)}/message_templates?fields=name,status,language,rejected_reason&limit=100`;
+  for (let page = 0; url && page < 10; page++) {
+    const res = await fetchImpl(url, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) });
+    const data = (await res.json().catch(() => ({}))) as {
+      data?: { name?: string; status?: string; language?: string; rejected_reason?: string }[];
+      paging?: { next?: string }; error?: { message?: string };
+    };
+    if (!res.ok) throw new Error(data.error?.message ?? `A Meta respondeu ${res.status}`);
+    for (const t of data.data ?? [])
+      if (t.name && t.name in META_TEMPLATE_BODIES && (!t.language || t.language === lang) && t.status)
+        found.set(t.name, { status: t.status.toUpperCase(), reason: cleanReason(t.rejected_reason) });
+    // Só seguimos a paginação dentro da própria Graph API.
+    const next = data.paging?.next;
+    url = next && next.startsWith(`${GRAPH}/`) ? next : null;
+  }
+  return Object.fromEntries(Object.keys(META_TEMPLATE_BODIES).map((name) => [name, found.get(name) ?? { status: "NOT_FOUND", reason: null }]));
+}
+
+export type TemplateStatusUpdate = { wabaId: string; name: string; language: string | null; status: string; reason: string | null };
+
+type MetaTemplateWebhook = { entry?: { id?: string; changes?: { field?: string; value?: {
+  event?: string; message_template_name?: string; message_template_language?: string; reason?: string;
+} }[] }[] };
+
+/** Eventos message_template_status_update (a Meta avisa quando um modelo é aprovado, recusado, pausado…). Só os nossos modelos. */
+export function parseTemplateStatusUpdates(body: unknown): TemplateStatusUpdate[] {
+  const out: TemplateStatusUpdate[] = [];
+  for (const e of (body as MetaTemplateWebhook)?.entry ?? [])
+    for (const c of e.changes ?? []) {
+      const v = c.value;
+      if (c.field !== "message_template_status_update" || !e.id || !v?.event || !v.message_template_name) continue;
+      if (!(v.message_template_name in META_TEMPLATE_BODIES)) continue;
+      // REINSTATED: a Meta devolveu o modelo pausado/sinalizado; ele volta a valer como aprovado.
+      const status = v.event.toUpperCase() === "REINSTATED" ? "APPROVED" : v.event.toUpperCase();
+      out.push({ wabaId: e.id, name: v.message_template_name, language: v.message_template_language ?? null, status, reason: cleanReason(v.reason) });
+    }
+  return out;
+}
+
 /** Confere a assinatura X-Hub-Signature-256 do webhook (HMAC-SHA256 do corpo com o segredo do app). */
 export function validMetaSignature(rawBody: string, header: string | null, secret: string | undefined) {
   if (!secret || !header?.startsWith("sha256=")) return false;
