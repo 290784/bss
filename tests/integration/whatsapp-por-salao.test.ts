@@ -365,7 +365,9 @@ describe("situação dos modelos de mensagem (consulta à Meta e aviso pelo webh
   });
 
   it("webhook: conta com app próprio só aceita o segredo dela; assinatura errada não muda nada", async () => {
-    expect((await post(evento("5800", "ge_lembrete", "APPROVED"), SEG_PLAT)).status).toBe(401);
+    // Assinado pela plataforma: a Meta recebe 200 (como qualquer aviso sem mensagem), mas a conta com app próprio não muda.
+    expect((await post(evento("5800", "ge_lembrete", "APPROVED"), SEG_PLAT)).status).toBe(200);
+    expect((await linha(F.orgId)).templates.ge_lembrete).toBe("PENDING");
     expect((await post(evento("5800", "ge_lembrete", "APPROVED"), "segredo-errado")).status).toBe(401);
     expect((await linha(F.orgId)).templates.ge_lembrete).toBe("PENDING");
     expect((await post(evento("5800", "ge_lembrete", "APPROVED"), "segredo-do-app-f")).status).toBe(200);
